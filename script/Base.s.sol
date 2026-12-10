@@ -13,6 +13,7 @@ contract BaseScript is Script, Config {
 
   event ReadAddress(string key, address result);
   event ReadBool(string key, bool result);
+  event ReadUint(string key, uint256 result);
   event ReadAddressArray(string key, address[] result);
   event ReadBytes(string key, bytes result);
   event ReadBytesArray(string key, bytes[] result);
@@ -120,6 +121,17 @@ contract BaseScript is Script, Config {
     result = json.readBoolOr(_dotChainId(), defaultValue);
 
     emit ReadBool(key, result);
+  }
+
+  function _readUint(string memory key) internal returns (uint256 result) {
+    string memory json = _getJsonString(key);
+    if (json.keyExists(_dotChainId())) {
+      result = json.readUint(_dotChainId());
+    } else {
+      result = json.readUint('.0');
+    }
+
+    emit ReadUint(key, result);
   }
 
   function _readAddressArray(string memory key) internal returns (address[] memory result) {
