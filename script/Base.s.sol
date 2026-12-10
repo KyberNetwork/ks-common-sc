@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.0;
 
+import 'forge-std/Config.sol';
 import 'forge-std/Script.sol';
 import 'forge-std/StdJson.sol';
 
-import 'openzeppelin-contracts/contracts/token/ERC20/IERC20.sol';
-import 'openzeppelin-contracts/contracts/utils/Address.sol';
+import {ICREATE3Factory} from '../src/interfaces/ICREATE3Factory.sol';
+import {ICreateX} from '../src/interfaces/ICreateX.sol';
 
-contract BaseScript is Script {
+contract BaseScript is Script, Config {
   using stdJson for string;
-  using Address for address;
 
   event ReadAddress(string key, address result);
   event ReadBool(string key, bool result);
@@ -22,12 +22,16 @@ contract BaseScript is Script {
 
   address internal constant DEFAULT_CREATE3_DEPLOYER = 0xc7c662Fc760FE1d5cB97fd8A68cb43A046da3F7d;
 
+  address internal constant DEFAULT_CREATEX_DEPLOYER = 0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed;
+
   string path;
 
   modifier multiChain(string[] memory chainIdsOrAliases) {
+    _loadConfigs(chainIdsOrAliases);
     for (uint256 i = 0; i < chainIdsOrAliases.length; i++) {
       string memory chainIdOrAlias = chainIdsOrAliases[i];
       vm.createSelectFork(_getRpcUrl(chainIdOrAlias));
+      _loadConfig(chainIdOrAlias);
       vm.startBroadcast();
       _;
       vm.stopBroadcast();
@@ -36,10 +40,21 @@ contract BaseScript is Script {
 
   function setUp() public virtual {
     path = string.concat(vm.projectRoot(), '/script/config/');
+    _loadConfigs();
   }
+
+  function _loadConfigs() internal virtual {}
+
+  function _loadConfigs(string[] memory chainIdsOrAliases) internal virtual {}
+
+  function _loadConfig(string memory chainIdOrAlias) internal virtual {}
 
   function _create3Deployer() internal returns (address) {
     return _readAddressOr('create3-deployer', DEFAULT_CREATE3_DEPLOYER);
+  }
+
+  function _createXDeployer() internal returns (address) {
+    return _readAddressOr('createx-deployer', DEFAULT_CREATEX_DEPLOYER);
   }
 
   function _getJsonString(string memory key) internal view returns (string memory) {
@@ -51,14 +66,7 @@ contract BaseScript is Script {
   }
 
   function _readAddress(string memory key) internal returns (address result) {
-    string memory json = _getJsonString(key);
-    if (json.keyExists(_dotChainId())) {
-      result = json.readAddress(_dotChainId());
-    } else {
-      result = json.readAddress('.0');
-    }
-
-    emit ReadAddress(key, result);
+    return _readAddressByChainId(key, vm.getChainId());
   }
 
   function _readAddressByChainId(string memory key, uint256 chainId)
@@ -94,14 +102,7 @@ contract BaseScript is Script {
   }
 
   function _readBool(string memory key) internal returns (bool result) {
-    string memory json = _getJsonString(key);
-    if (json.keyExists(_dotChainId())) {
-      result = json.readBool(_dotChainId());
-    } else {
-      result = json.readBool('.0');
-    }
-
-    emit ReadBool(key, result);
+    return _readBoolByChainId(key, vm.getChainId());
   }
 
   function _readBoolByChainId(string memory key, uint256 chainId) internal returns (bool result) {
@@ -134,14 +135,7 @@ contract BaseScript is Script {
   }
 
   function _readAddressArray(string memory key) internal returns (address[] memory result) {
-    string memory json = _getJsonString(key);
-    if (json.keyExists(_dotChainId())) {
-      result = json.readAddressArray(_dotChainId());
-    } else {
-      result = json.readAddressArray('.0');
-    }
-
-    emit ReadAddressArray(key, result);
+    return _readAddressArrayByChainId(key, vm.getChainId());
   }
 
   function _readAddressArrayByChainId(string memory key, uint256 chainId)
@@ -169,14 +163,7 @@ contract BaseScript is Script {
   }
 
   function _readBytes(string memory key) internal returns (bytes memory result) {
-    string memory json = _getJsonString(key);
-    if (json.keyExists(_dotChainId())) {
-      result = json.readBytes(_dotChainId());
-    } else {
-      result = json.readBytes('.0');
-    }
-
-    emit ReadBytes(key, result);
+    return _readBytesByChainId(key, vm.getChainId());
   }
 
   function _readBytesByChainId(string memory key, uint256 chainId)
@@ -203,14 +190,7 @@ contract BaseScript is Script {
   }
 
   function _readBytesArray(string memory key) internal returns (bytes[] memory result) {
-    string memory json = _getJsonString(key);
-    if (json.keyExists(_dotChainId())) {
-      result = json.readBytesArray(_dotChainId());
-    } else {
-      result = json.readBytesArray('.0');
-    }
-
-    emit ReadBytesArray(key, result);
+    return _readBytesArrayByChainId(key, vm.getChainId());
   }
 
   function _readBytesArrayByChainId(string memory key, uint256 chainId)
@@ -243,11 +223,38 @@ contract BaseScript is Script {
    */
   function _create3Deploy(bytes32 salt, bytes memory creationCode)
     internal
-    returns (address deployed)
+    returns (address deployed, bool success)
   {
-    bytes memory result = _create3Deployer()
-      .functionCall(abi.encodeWithSignature('deploy(bytes32,bytes)', salt, creationCode));
-    deployed = abi.decode(result, (address));
+    address create3Deployer = _create3Deployer();
+    (, address deployer,) = vm.readCallers();
+    deployed = ICREATE3Factory(create3Deployer).getDeployed(deployer, salt);
+
+    if (deployed.code.length == 0) {
+      success = true;
+      ICREATE3Factory(create3Deployer).deploy(salt, creationCode);
+    }
+  }
+
+  function _createXDeploy(bytes32 salt, bytes memory creationCode)
+    internal
+    returns (address deployed, bool success)
+  {
+    address createXDeployer = _createXDeployer();
+    (, address deployer,) = vm.readCallers();
+
+    bytes32 createXSalt;
+    assembly ('memory-safe') {
+      createXSalt := or(shl(96, deployer), and(sub(shl(88, 1), 1), salt))
+    }
+
+    bytes32 guardedSalt =
+      keccak256(abi.encodePacked(bytes32(uint256(uint160(deployer))), createXSalt));
+    deployed = ICreateX(createXDeployer).computeCreate3Address(guardedSalt, createXDeployer);
+
+    if (deployed.code.length == 0) {
+      success = true;
+      ICreateX(createXDeployer).deployCreate3(createXSalt, creationCode);
+    }
   }
 
   function _toDotChainId(uint256 chainId) internal view returns (string memory) {
@@ -260,10 +267,6 @@ contract BaseScript is Script {
 
   function _chainId() internal returns (string memory) {
     return vm.toString(vm.getChainId());
-  }
-
-  function _chainIdUint() internal view returns (uint256) {
-    return vm.getChainId();
   }
 
   function _getRpcUrl(string memory chainIdOrAlias) internal returns (string memory) {
