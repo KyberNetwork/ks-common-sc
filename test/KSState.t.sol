@@ -3,166 +3,140 @@ pragma solidity ^0.8.0;
 
 import 'forge-std/Test.sol';
 
-import {KSAccessRegistry} from 'src/KSAccessRegistry.sol';
 import {KSGenericForwarder} from 'src/KSGenericForwarder.sol';
+import {KSStateManager} from 'src/KSStateManager.sol';
 import {ICommon} from 'src/interfaces/ICommon.sol';
-import {IKSAccessRegistry} from 'src/interfaces/IKSAccessRegistry.sol';
+import {IKSStateManager} from 'src/interfaces/IKSStateManager.sol';
+import {IManagementBase} from 'src/interfaces/IManagementBase.sol';
 import {KSState} from 'src/libraries/KSState.sol';
 
 contract StatefulMock {
-  using KSState for IKSAccessRegistry;
+  using KSState for IKSStateManager;
   using KSState for bytes32;
 
-  bytes32 constant FEE_SLOT = keccak256('ks.mock.fee');
-  bytes32 constant TREASURY_SLOT = keccak256('ks.mock.treasury');
-  bytes32 constant WHITELIST_SLOT = keccak256('ks.mock.whitelist');
+  bytes32 constant FEE_KEY = keccak256('ks.mock.fee');
+  bytes32 constant TREASURY_KEY = keccak256('ks.mock.treasury');
+  bytes32 constant WHITELIST_KEY = keccak256('ks.mock.whitelist');
 
-  IKSAccessRegistry immutable STORE;
-  uint64 immutable ROLE;
+  IKSStateManager immutable STORE;
+  bytes32 immutable CONTRACT_TYPE;
 
-  constructor(IKSAccessRegistry store, uint64 roleId) {
+  constructor(IKSStateManager store, bytes32 contractType) {
     STORE = store;
-    ROLE = roleId;
+    CONTRACT_TYPE = contractType;
   }
 
   function setFee(uint256 fee_) external {
-    STORE.writeUint256(ROLE, FEE_SLOT, fee_);
+    STORE.writeUint256(CONTRACT_TYPE, FEE_KEY, fee_);
   }
 
   function setTreasury(address treasury_) external {
-    STORE.writeAddress(ROLE, TREASURY_SLOT, treasury_);
+    STORE.writeAddress(CONTRACT_TYPE, TREASURY_KEY, treasury_);
   }
 
   function setWhitelisted(address account, bool whitelisted) external {
-    STORE.writeBool(ROLE, WHITELIST_SLOT.deriveSlot(account), whitelisted);
+    STORE.writeBool(CONTRACT_TYPE, WHITELIST_KEY.deriveKey(account), whitelisted);
   }
 
   function fee() external view returns (uint256) {
-    return STORE.readUint256(ROLE, FEE_SLOT);
+    return STORE.readUint256(CONTRACT_TYPE, FEE_KEY);
   }
 
   function treasury() external view returns (address) {
-    return STORE.readAddress(ROLE, TREASURY_SLOT);
+    return STORE.readAddress(CONTRACT_TYPE, TREASURY_KEY);
   }
 
   function isWhitelisted(address account) external view returns (bool) {
-    return STORE.readBool(ROLE, WHITELIST_SLOT.deriveSlot(account));
+    return STORE.readBool(CONTRACT_TYPE, WHITELIST_KEY.deriveKey(account));
   }
 }
 
 contract KSStateTest is Test {
-  KSAccessRegistry registry;
+  KSStateManager manager;
   StatefulMock v1;
   StatefulMock v2;
 
   address admin = makeAddr('admin');
-  address guardian = makeAddr('guardian');
   address writer = makeAddr('writer');
 
-  uint64 constant STATE_ROLE = 1000;
-  uint64 constant OTHER_STATE_ROLE = 1001;
-  bytes32 constant SLOT = keccak256('slot');
+  bytes32 constant CONTRACT_TYPE = keccak256('ks.mock');
+  bytes32 constant OTHER_TYPE = keccak256('ks.other');
+  bytes32 constant KEY = keccak256('key');
 
   function setUp() public {
-    address[] memory guardians = new address[](1);
-    guardians[0] = guardian;
-    registry = new KSAccessRegistry(admin, 3 days, 1 days, guardians);
-    v1 = new StatefulMock(registry, STATE_ROLE);
-    v2 = new StatefulMock(registry, STATE_ROLE);
+    manager = new KSStateManager(admin);
+    v1 = new StatefulMock(manager, CONTRACT_TYPE);
+    v2 = new StatefulMock(manager, CONTRACT_TYPE);
 
-    _grant(STATE_ROLE, address(v1), 0);
-    _grant(STATE_ROLE, writer, 0);
+    _grant(CONTRACT_TYPE, address(v1));
+    _grant(CONTRACT_TYPE, writer);
   }
 
   // ==================== setState ====================
 
-  function test_setState(bytes32 slot, bytes32 value) public {
-    vm.expectEmit(address(registry));
-    emit IKSAccessRegistry.StateUpdated(STATE_ROLE, slot, value);
+  function test_setState(bytes32 key, bytes32 value) public {
+    vm.expectEmit(address(manager));
+    emit IKSStateManager.StateUpdated(CONTRACT_TYPE, key, value);
     vm.prank(writer);
-    registry.setState(STATE_ROLE, slot, value);
+    manager.setState(CONTRACT_TYPE, key, value);
 
-    assertEq(registry.getState(STATE_ROLE, slot), value);
-    // States of other roles are isolated
-    assertEq(registry.getState(OTHER_STATE_ROLE, slot), 0);
+    assertEq(manager.getState(CONTRACT_TYPE, key), value);
+    // States of other types are isolated
+    assertEq(manager.getState(OTHER_TYPE, key), 0);
   }
 
   function test_setState_revertsUnauthorized(address caller) public {
-    vm.assume(caller != writer && caller != address(v1));
-    _expectUnauthorized(caller, STATE_ROLE);
+    vm.assume(caller != writer && caller != admin && caller != address(v1));
+    _expectUnauthorized(caller, CONTRACT_TYPE);
     vm.prank(caller);
-    registry.setState(STATE_ROLE, SLOT, bytes32(uint256(1)));
+    manager.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
   }
 
-  function test_setState_revertsOtherRole() public {
-    _expectUnauthorized(writer, OTHER_STATE_ROLE);
+  function test_setState_revertsOtherType() public {
+    _expectUnauthorized(writer, OTHER_TYPE);
     vm.prank(writer);
-    registry.setState(OTHER_STATE_ROLE, SLOT, bytes32(uint256(1)));
+    manager.setState(OTHER_TYPE, KEY, bytes32(uint256(1)));
   }
 
-  function test_setState_revertsPublicRole() public {
-    uint64 publicRole = registry.PUBLIC_ROLE();
-    _expectUnauthorized(writer, publicRole);
-    vm.prank(writer);
-    registry.setState(publicRole, SLOT, bytes32(uint256(1)));
-  }
-
-  function test_setState_revertsExecutionDelay() public {
-    address slowWriter = makeAddr('slowWriter');
-    _grant(STATE_ROLE, slowWriter, 1 days);
-
-    _expectUnauthorized(slowWriter, STATE_ROLE);
-    vm.prank(slowWriter);
-    registry.setState(STATE_ROLE, SLOT, bytes32(uint256(1)));
-  }
-
-  function test_setState_respectsGrantDelay() public {
+  function test_setState_byAdminOnAnyType(bytes32 contractType, bytes32 key, bytes32 value) public {
     vm.prank(admin);
-    registry.setGrantDelay(STATE_ROLE, 2 days);
-    skip(registry.minSetback());
-    _grant(STATE_ROLE, address(v2), 0);
-
-    skip(2 days - 1);
-    _expectUnauthorized(address(v2), STATE_ROLE);
-    v2.setFee(1);
-
-    skip(1);
-    v2.setFee(1);
-    assertEq(v2.fee(), 1);
+    manager.setState(contractType, key, value);
+    assertEq(manager.getState(contractType, key), value);
   }
 
-  function test_setState_worksWhenTargetClosed() public {
-    vm.prank(guardian);
-    registry.setTargetClosed(address(v1), true);
+  function test_setState_revertsAfterRevoke() public {
+    vm.prank(admin);
+    manager.revokeRole(CONTRACT_TYPE, writer);
 
-    v1.setFee(1);
-    assertEq(v1.fee(), 1);
+    _expectUnauthorized(writer, CONTRACT_TYPE);
+    vm.prank(writer);
+    manager.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
   }
 
   // ==================== batch ====================
 
   function test_setStates(bytes32[] memory values) public {
-    bytes32[] memory slots = new bytes32[](values.length);
+    bytes32[] memory keys = new bytes32[](values.length);
     for (uint256 i = 0; i < values.length; i++) {
-      slots[i] = bytes32(i);
-      vm.expectEmit(address(registry));
-      emit IKSAccessRegistry.StateUpdated(STATE_ROLE, slots[i], values[i]);
+      keys[i] = bytes32(i);
+      vm.expectEmit(address(manager));
+      emit IKSStateManager.StateUpdated(CONTRACT_TYPE, keys[i], values[i]);
     }
 
     vm.prank(writer);
-    registry.setStates(STATE_ROLE, slots, values);
-    assertEq(registry.getStates(STATE_ROLE, slots), values);
+    manager.setStates(CONTRACT_TYPE, keys, values);
+    assertEq(manager.getStates(CONTRACT_TYPE, keys), values);
   }
 
   function test_setStates_revertsUnauthorized() public {
-    _expectUnauthorized(address(this), STATE_ROLE);
-    registry.setStates(STATE_ROLE, new bytes32[](1), new bytes32[](1));
+    _expectUnauthorized(address(this), CONTRACT_TYPE);
+    manager.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](1));
   }
 
   function test_setStates_revertsMismatchedLengths() public {
     vm.expectRevert(ICommon.MismatchedArrayLengths.selector);
     vm.prank(writer);
-    registry.setStates(STATE_ROLE, new bytes32[](1), new bytes32[](2));
+    manager.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](2));
   }
 
   // ==================== usage ====================
@@ -183,52 +157,50 @@ contract KSStateTest is Test {
     assertFalse(v1.isWhitelisted(account));
   }
 
-  function test_library_deriveSlot(address key) public pure {
-    assertEq(
-      KSState.deriveSlot(SLOT, key), KSState.deriveSlot(SLOT, bytes32(uint256(uint160(key))))
-    );
+  function test_library_deriveKey(address key) public pure {
+    assertEq(KSState.deriveKey(KEY, key), KSState.deriveKey(KEY, bytes32(uint256(uint160(key)))));
   }
 
   function test_stateOutlivesContract() public {
     v1.setFee(42);
 
-    _grant(STATE_ROLE, address(v2), 0);
+    _grant(CONTRACT_TYPE, address(v2));
     vm.prank(admin);
-    registry.revokeRole(STATE_ROLE, address(v1));
+    manager.revokeRole(CONTRACT_TYPE, address(v1));
 
     assertEq(v2.fee(), 42);
     v2.setFee(43);
     assertEq(v2.fee(), 43);
 
-    _expectUnauthorized(address(v1), STATE_ROLE);
+    _expectUnauthorized(address(v1), CONTRACT_TYPE);
     v1.setFee(44);
   }
 
   /// @dev Documents why the role must not be granted to contracts performing arbitrary calls
   function test_arbitraryCallerExposesState() public {
     KSGenericForwarder forwarder = new KSGenericForwarder();
-    _grant(STATE_ROLE, address(forwarder), 0);
+    _grant(CONTRACT_TYPE, address(forwarder));
 
     vm.prank(makeAddr('attacker'));
     forwarder.forward(
-      address(registry),
-      abi.encodeCall(IKSAccessRegistry.setState, (STATE_ROLE, SLOT, bytes32(uint256(666))))
+      address(manager),
+      abi.encodeCall(IKSStateManager.setState, (CONTRACT_TYPE, KEY, bytes32(uint256(666))))
     );
-    assertEq(uint256(registry.getState(STATE_ROLE, SLOT)), 666);
+    assertEq(uint256(manager.getState(CONTRACT_TYPE, KEY)), 666);
   }
 
   // ==================== helpers ====================
 
-  function _grant(uint64 roleId, address account, uint32 executionDelay) internal {
+  function _grant(bytes32 role, address account) internal {
     vm.prank(admin);
-    registry.grantRole(roleId, account, executionDelay);
+    manager.grantRole(role, account);
   }
 
-  function _expectUnauthorized(address account, uint64 roleId) internal {
+  function _expectUnauthorized(address account, bytes32 role) internal {
+    bytes32[] memory neededRoles = new bytes32[](2);
+    neededRoles[0] = role; // neededRoles[1] is the default admin role, i.e. zero
     vm.expectRevert(
-      abi.encodeWithSelector(
-        IKSAccessRegistry.KSAccessRegistryUnauthorizedWriter.selector, account, roleId
-      )
+      abi.encodeWithSelector(IManagementBase.UnauthorizedAccount.selector, account, neededRoles)
     );
   }
 }
