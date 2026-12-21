@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
-import {IKSStateManager} from '../interfaces/IKSStateManager.sol';
+import {IKSExternalState} from '../interfaces/IKSExternalState.sol';
 
 /// @title KSStateRoles
-/// @notice Roles of a contract type, stored as state in {KSStateManager}
-/// @dev The roles of {KSStateManager} itself (`store.hasRole`) only decide which contracts may write the
+/// @notice Roles of a contract type, stored as state in {KSExternalState}
+/// @dev The roles of {KSExternalState} itself (`store.hasRole`) only decide which contracts may write the
 /// state of a contract type. A contract that wants its own roles (operators, guardians, ...) keeps
 /// them here instead, so that they are shared by every contract of its type and outlive each of them.
 /// Each contract type also has an admin, stored as state too, that the calling contract can require
@@ -26,7 +26,7 @@ library KSStateRoles {
   event StateAdminUpdated(bytes32 indexed contractType, address indexed admin);
 
   /// @notice Emitted by the calling contract when a role is granted or revoked through this library
-  /// @dev {KSStateManager} only emits `StateUpdated` with the hashed key, from which the role and the
+  /// @dev {KSExternalState} only emits `StateUpdated` with the hashed key, from which the role and the
   /// account cannot be read back: this event makes them indexable
   event StateRoleUpdated(
     bytes32 indexed contractType, bytes32 indexed role, address indexed account, bool granted
@@ -39,7 +39,7 @@ library KSStateRoles {
   }
 
   /// @notice Whether `account` has `role` in `contractType`
-  function hasRole(IKSStateManager store, bytes32 contractType, bytes32 role, address account)
+  function hasRole(IKSExternalState store, bytes32 contractType, bytes32 role, address account)
     internal
     view
     returns (bool)
@@ -48,7 +48,7 @@ library KSStateRoles {
   }
 
   /// @notice Revert with {StateRoleUnauthorizedAccount} unless `account` has `role` in `contractType`
-  function checkRole(IKSStateManager store, bytes32 contractType, bytes32 role, address account)
+  function checkRole(IKSExternalState store, bytes32 contractType, bytes32 role, address account)
     internal
     view
   {
@@ -58,12 +58,12 @@ library KSStateRoles {
   }
 
   /// @notice The admin of `contractType`
-  function getAdmin(IKSStateManager store, bytes32 contractType) internal view returns (address) {
+  function getAdmin(IKSExternalState store, bytes32 contractType) internal view returns (address) {
     return address(uint160(uint256(store.getState(contractType, ADMIN_KEY))));
   }
 
   /// @notice Revert with {StateAdminUnauthorizedAccount} unless `account` is the admin of `contractType`
-  function checkAdmin(IKSStateManager store, bytes32 contractType, address account) internal view {
+  function checkAdmin(IKSExternalState store, bytes32 contractType, address account) internal view {
     if (account != getAdmin(store, contractType)) {
       revert StateAdminUnauthorizedAccount(account);
     }
@@ -71,14 +71,14 @@ library KSStateRoles {
 
   /// @notice Set the admin of `contractType`; the zero address leaves it without admin
   /// @dev The calling contract must be allowed to write the state of `contractType`
-  function setAdmin(IKSStateManager store, bytes32 contractType, address admin) internal {
+  function setAdmin(IKSExternalState store, bytes32 contractType, address admin) internal {
     store.setState(contractType, ADMIN_KEY, bytes32(uint256(uint160(admin))));
     emit StateAdminUpdated(contractType, admin);
   }
 
   /// @notice Grant `role` to `account` in `contractType`
   /// @dev The calling contract must be allowed to write the state of `contractType`
-  function grantRole(IKSStateManager store, bytes32 contractType, bytes32 role, address account)
+  function grantRole(IKSExternalState store, bytes32 contractType, bytes32 role, address account)
     internal
   {
     _setRole(store, contractType, role, account, true);
@@ -86,7 +86,7 @@ library KSStateRoles {
 
   /// @notice Revoke `role` from `account` in `contractType`
   /// @dev The calling contract must be allowed to write the state of `contractType`
-  function revokeRole(IKSStateManager store, bytes32 contractType, bytes32 role, address account)
+  function revokeRole(IKSExternalState store, bytes32 contractType, bytes32 role, address account)
     internal
   {
     _setRole(store, contractType, role, account, false);
@@ -94,7 +94,7 @@ library KSStateRoles {
 
   /// @notice Grant `role` to every account of `accounts` in `contractType`, in one call to the store
   function grantRoles(
-    IKSStateManager store,
+    IKSExternalState store,
     bytes32 contractType,
     bytes32 role,
     address[] memory accounts
@@ -104,7 +104,7 @@ library KSStateRoles {
 
   /// @notice Revoke `role` from every account of `accounts` in `contractType`, in one call to the store
   function revokeRoles(
-    IKSStateManager store,
+    IKSExternalState store,
     bytes32 contractType,
     bytes32 role,
     address[] memory accounts
@@ -113,7 +113,7 @@ library KSStateRoles {
   }
 
   function _setRole(
-    IKSStateManager store,
+    IKSExternalState store,
     bytes32 contractType,
     bytes32 role,
     address account,
@@ -124,7 +124,7 @@ library KSStateRoles {
   }
 
   function _setRoles(
-    IKSStateManager store,
+    IKSExternalState store,
     bytes32 contractType,
     bytes32 role,
     address[] memory accounts,

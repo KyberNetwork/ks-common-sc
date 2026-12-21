@@ -2,21 +2,21 @@
 pragma solidity 0.8.30;
 
 import {ManagementBase} from './base/ManagementBase.sol';
-import {IKSStateManager} from './interfaces/IKSStateManager.sol';
+import {IKSExternalState} from './interfaces/IKSExternalState.sol';
 
-/// @title KSStateManager
-/// @notice Central state store for KyberSwap contracts
+/// @title KSExternalState
+/// @notice External state store for KyberSwap contracts
 /// @dev State is stored per contract type: every contract of a type reads and writes the same state,
 /// which therefore outlives each of them. The contracts of a type are the holders of the role whose
 /// identifier is that type.
 /// Roles are managed by {ManagementBase}, without any delay.
-contract KSStateManager is ManagementBase, IKSStateManager {
+contract KSExternalState is ManagementBase, IKSExternalState {
   mapping(bytes32 contractType => mapping(bytes32 key => bytes32 value)) private _states;
 
   /// @param initialAdmin The initial default admin
   constructor(address initialAdmin) ManagementBase(0, initialAdmin) {}
 
-  /// @inheritdoc IKSStateManager
+  /// @inheritdoc IKSExternalState
   function setState(bytes32 contractType, bytes32 key, bytes32 value)
     external
     onlyRoleOrDefaultAdmin(contractType)
@@ -24,7 +24,7 @@ contract KSStateManager is ManagementBase, IKSStateManager {
     _setState(contractType, key, value);
   }
 
-  /// @inheritdoc IKSStateManager
+  /// @inheritdoc IKSExternalState
   function setStates(bytes32 contractType, bytes32[] calldata keys, bytes32[] calldata values)
     external
     onlyRoleOrDefaultAdmin(contractType)
@@ -35,12 +35,12 @@ contract KSStateManager is ManagementBase, IKSStateManager {
     }
   }
 
-  /// @inheritdoc IKSStateManager
+  /// @inheritdoc IKSExternalState
   function getState(bytes32 contractType, bytes32 key) external view returns (bytes32) {
     return _states[contractType][key];
   }
 
-  /// @inheritdoc IKSStateManager
+  /// @inheritdoc IKSExternalState
   function getStates(bytes32 contractType, bytes32[] calldata keys)
     external
     view

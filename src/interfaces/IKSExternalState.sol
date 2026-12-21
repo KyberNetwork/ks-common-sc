@@ -5,9 +5,9 @@ import {IManagementBase} from './IManagementBase.sol';
 
 import {IAccessControl} from 'openzeppelin-contracts/contracts/access/IAccessControl.sol';
 
-/// @title IKSStateManager
-/// @notice Central state store for KyberSwap contracts
-interface IKSStateManager is IAccessControl, IManagementBase {
+/// @title IKSExternalState
+/// @notice External state store for KyberSwap contracts
+interface IKSExternalState is IAccessControl, IManagementBase {
   /// @notice Emitted when a value is written to the state of a contract type
   /// @param contractType The contract type owning the state
   /// @param key The key written to

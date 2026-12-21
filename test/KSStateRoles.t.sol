@@ -3,19 +3,19 @@ pragma solidity ^0.8.0;
 
 import 'forge-std/Test.sol';
 
-import {KSStateManager} from 'src/KSStateManager.sol';
-import {IKSStateManager} from 'src/interfaces/IKSStateManager.sol';
+import {KSExternalState} from 'src/KSExternalState.sol';
+import {IKSExternalState} from 'src/interfaces/IKSExternalState.sol';
 import {IManagementBase} from 'src/interfaces/IManagementBase.sol';
 import {KSState} from 'src/libraries/KSState.sol';
 import {KSStateRoles} from 'src/libraries/KSStateRoles.sol';
 
-/// @dev A contract that keeps its operators in {KSStateManager}, managed by the admin of its type
+/// @dev A contract that keeps its operators in {KSExternalState}, managed by the admin of its type
 contract RolesMock {
-  using KSStateRoles for IKSStateManager;
+  using KSStateRoles for IKSExternalState;
 
   bytes32 constant OPERATOR_ROLE = keccak256('ks.mock.OPERATOR_ROLE');
 
-  IKSStateManager immutable STORE;
+  IKSExternalState immutable STORE;
   bytes32 immutable CONTRACT_TYPE;
 
   uint256 public actions;
@@ -30,7 +30,7 @@ contract RolesMock {
     _;
   }
 
-  constructor(IKSStateManager store, bytes32 contractType) {
+  constructor(IKSExternalState store, bytes32 contractType) {
     STORE = store;
     CONTRACT_TYPE = contractType;
   }
@@ -69,7 +69,7 @@ contract RolesMock {
 }
 
 contract KSStateRolesTest is Test {
-  KSStateManager manager;
+  KSExternalState store;
   RolesMock v1;
   RolesMock v2;
 
@@ -82,13 +82,13 @@ contract KSStateRolesTest is Test {
   bytes32 constant OPERATOR_ROLE = keccak256('ks.mock.OPERATOR_ROLE');
 
   function setUp() public {
-    manager = new KSStateManager(admin);
-    v1 = new RolesMock(manager, CONTRACT_TYPE);
-    v2 = new RolesMock(manager, CONTRACT_TYPE);
+    store = new KSExternalState(admin);
+    v1 = new RolesMock(store, CONTRACT_TYPE);
+    v2 = new RolesMock(store, CONTRACT_TYPE);
 
     vm.startPrank(admin);
-    manager.grantRole(CONTRACT_TYPE, address(v1));
-    manager.setState(CONTRACT_TYPE, KSStateRoles.ADMIN_KEY, bytes32(uint256(uint160(typeAdmin))));
+    store.grantRole(CONTRACT_TYPE, address(v1));
+    store.setState(CONTRACT_TYPE, KSStateRoles.ADMIN_KEY, bytes32(uint256(uint160(typeAdmin))));
     vm.stopPrank();
   }
 
@@ -97,17 +97,17 @@ contract KSStateRolesTest is Test {
   function test_grantRole(address account) public {
     bytes32 key = KSStateRoles.roleKey(OPERATOR_ROLE, account);
 
-    vm.expectEmit(address(manager));
-    emit IKSStateManager.StateUpdated(CONTRACT_TYPE, key, bytes32(uint256(1)));
+    vm.expectEmit(address(store));
+    emit IKSExternalState.StateUpdated(CONTRACT_TYPE, key, bytes32(uint256(1)));
     vm.expectEmit(address(v1));
     emit KSStateRoles.StateRoleUpdated(CONTRACT_TYPE, OPERATOR_ROLE, account, true);
     vm.prank(typeAdmin);
     v1.grantOperator(account);
 
     assertTrue(v1.isOperator(account));
-    assertEq(manager.getState(CONTRACT_TYPE, key), bytes32(uint256(1)));
+    assertEq(store.getState(CONTRACT_TYPE, key), bytes32(uint256(1)));
     // a role kept as state is not a role of the store
-    assertFalse(manager.hasRole(OPERATOR_ROLE, account));
+    assertFalse(store.hasRole(OPERATOR_ROLE, account));
   }
 
   function test_revokeRole(address account) public {
@@ -120,7 +120,7 @@ contract KSStateRolesTest is Test {
     vm.stopPrank();
 
     assertFalse(v1.isOperator(account));
-    assertEq(manager.getState(CONTRACT_TYPE, KSStateRoles.roleKey(OPERATOR_ROLE, account)), 0);
+    assertEq(store.getState(CONTRACT_TYPE, KSStateRoles.roleKey(OPERATOR_ROLE, account)), 0);
   }
 
   function test_grantRoles_revokeRoles(address[] memory accounts) public {
@@ -183,8 +183,8 @@ contract KSStateRolesTest is Test {
   function test_setAdmin(address account) public {
     vm.assume(account != typeAdmin);
 
-    vm.expectEmit(address(manager));
-    emit IKSStateManager.StateUpdated(
+    vm.expectEmit(address(store));
+    emit IKSExternalState.StateUpdated(
       CONTRACT_TYPE, KSStateRoles.ADMIN_KEY, bytes32(uint256(uint160(newAdmin)))
     );
     vm.expectEmit(address(v1));
@@ -216,12 +216,12 @@ contract KSStateRolesTest is Test {
   function test_storeAdminResetsAdmin() public {
     // recovery: the store's admin can always replace the admin of a type
     vm.prank(admin);
-    manager.setState(CONTRACT_TYPE, KSStateRoles.ADMIN_KEY, bytes32(uint256(uint160(newAdmin))));
+    store.setState(CONTRACT_TYPE, KSStateRoles.ADMIN_KEY, bytes32(uint256(uint160(newAdmin))));
     assertEq(v1.admin(), newAdmin);
   }
 
   function test_adminIsolatedByType() public {
-    RolesMock other = new RolesMock(manager, OTHER_TYPE);
+    RolesMock other = new RolesMock(store, OTHER_TYPE);
     assertEq(other.admin(), address(0));
   }
 
@@ -269,8 +269,8 @@ contract KSStateRolesTest is Test {
 
     // v2 replaces v1: the operators come with the contract type
     vm.startPrank(admin);
-    manager.grantRole(CONTRACT_TYPE, address(v2));
-    manager.revokeRole(CONTRACT_TYPE, address(v1));
+    store.grantRole(CONTRACT_TYPE, address(v2));
+    store.revokeRole(CONTRACT_TYPE, address(v1));
     vm.stopPrank();
 
     assertTrue(v2.isOperator(operator));
@@ -280,7 +280,7 @@ contract KSStateRolesTest is Test {
   }
 
   function test_rolesIsolatedByType(address operator) public {
-    RolesMock other = new RolesMock(manager, OTHER_TYPE);
+    RolesMock other = new RolesMock(store, OTHER_TYPE);
     vm.prank(typeAdmin);
     v1.grantOperator(operator);
 
@@ -289,7 +289,7 @@ contract KSStateRolesTest is Test {
 
   function test_storeAdminSetsRoleDirectly(address operator) public {
     vm.prank(admin);
-    manager.setState(
+    store.setState(
       CONTRACT_TYPE, KSStateRoles.roleKey(OPERATOR_ROLE, operator), bytes32(uint256(1))
     );
 

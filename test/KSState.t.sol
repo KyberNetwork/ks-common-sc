@@ -3,25 +3,25 @@ pragma solidity ^0.8.0;
 
 import 'forge-std/Test.sol';
 
+import {KSExternalState} from 'src/KSExternalState.sol';
 import {KSGenericForwarder} from 'src/KSGenericForwarder.sol';
-import {KSStateManager} from 'src/KSStateManager.sol';
 import {ICommon} from 'src/interfaces/ICommon.sol';
-import {IKSStateManager} from 'src/interfaces/IKSStateManager.sol';
+import {IKSExternalState} from 'src/interfaces/IKSExternalState.sol';
 import {IManagementBase} from 'src/interfaces/IManagementBase.sol';
 import {KSState} from 'src/libraries/KSState.sol';
 
 contract StatefulMock {
-  using KSState for IKSStateManager;
+  using KSState for IKSExternalState;
   using KSState for bytes32;
 
   bytes32 constant FEE_KEY = keccak256('ks.mock.fee');
   bytes32 constant TREASURY_KEY = keccak256('ks.mock.treasury');
   bytes32 constant WHITELIST_KEY = keccak256('ks.mock.whitelist');
 
-  IKSStateManager immutable STORE;
+  IKSExternalState immutable STORE;
   bytes32 immutable CONTRACT_TYPE;
 
-  constructor(IKSStateManager store, bytes32 contractType) {
+  constructor(IKSExternalState store, bytes32 contractType) {
     STORE = store;
     CONTRACT_TYPE = contractType;
   }
@@ -52,7 +52,7 @@ contract StatefulMock {
 }
 
 contract KSStateTest is Test {
-  KSStateManager manager;
+  KSExternalState store;
   StatefulMock v1;
   StatefulMock v2;
 
@@ -64,9 +64,9 @@ contract KSStateTest is Test {
   bytes32 constant KEY = keccak256('key');
 
   function setUp() public {
-    manager = new KSStateManager(admin);
-    v1 = new StatefulMock(manager, CONTRACT_TYPE);
-    v2 = new StatefulMock(manager, CONTRACT_TYPE);
+    store = new KSExternalState(admin);
+    v1 = new StatefulMock(store, CONTRACT_TYPE);
+    v2 = new StatefulMock(store, CONTRACT_TYPE);
 
     _grant(CONTRACT_TYPE, address(v1));
     _grant(CONTRACT_TYPE, writer);
@@ -75,42 +75,42 @@ contract KSStateTest is Test {
   // ==================== setState ====================
 
   function test_setState(bytes32 key, bytes32 value) public {
-    vm.expectEmit(address(manager));
-    emit IKSStateManager.StateUpdated(CONTRACT_TYPE, key, value);
+    vm.expectEmit(address(store));
+    emit IKSExternalState.StateUpdated(CONTRACT_TYPE, key, value);
     vm.prank(writer);
-    manager.setState(CONTRACT_TYPE, key, value);
+    store.setState(CONTRACT_TYPE, key, value);
 
-    assertEq(manager.getState(CONTRACT_TYPE, key), value);
+    assertEq(store.getState(CONTRACT_TYPE, key), value);
     // States of other types are isolated
-    assertEq(manager.getState(OTHER_TYPE, key), 0);
+    assertEq(store.getState(OTHER_TYPE, key), 0);
   }
 
   function test_setState_revertsUnauthorized(address caller) public {
     vm.assume(caller != writer && caller != admin && caller != address(v1));
     _expectUnauthorized(caller, CONTRACT_TYPE);
     vm.prank(caller);
-    manager.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
+    store.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
   }
 
   function test_setState_revertsOtherType() public {
     _expectUnauthorized(writer, OTHER_TYPE);
     vm.prank(writer);
-    manager.setState(OTHER_TYPE, KEY, bytes32(uint256(1)));
+    store.setState(OTHER_TYPE, KEY, bytes32(uint256(1)));
   }
 
   function test_setState_byAdminOnAnyType(bytes32 contractType, bytes32 key, bytes32 value) public {
     vm.prank(admin);
-    manager.setState(contractType, key, value);
-    assertEq(manager.getState(contractType, key), value);
+    store.setState(contractType, key, value);
+    assertEq(store.getState(contractType, key), value);
   }
 
   function test_setState_revertsAfterRevoke() public {
     vm.prank(admin);
-    manager.revokeRole(CONTRACT_TYPE, writer);
+    store.revokeRole(CONTRACT_TYPE, writer);
 
     _expectUnauthorized(writer, CONTRACT_TYPE);
     vm.prank(writer);
-    manager.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
+    store.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
   }
 
   // ==================== batch ====================
@@ -119,24 +119,24 @@ contract KSStateTest is Test {
     bytes32[] memory keys = new bytes32[](values.length);
     for (uint256 i = 0; i < values.length; i++) {
       keys[i] = bytes32(i);
-      vm.expectEmit(address(manager));
-      emit IKSStateManager.StateUpdated(CONTRACT_TYPE, keys[i], values[i]);
+      vm.expectEmit(address(store));
+      emit IKSExternalState.StateUpdated(CONTRACT_TYPE, keys[i], values[i]);
     }
 
     vm.prank(writer);
-    manager.setStates(CONTRACT_TYPE, keys, values);
-    assertEq(manager.getStates(CONTRACT_TYPE, keys), values);
+    store.setStates(CONTRACT_TYPE, keys, values);
+    assertEq(store.getStates(CONTRACT_TYPE, keys), values);
   }
 
   function test_setStates_revertsUnauthorized() public {
     _expectUnauthorized(address(this), CONTRACT_TYPE);
-    manager.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](1));
+    store.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](1));
   }
 
   function test_setStates_revertsMismatchedLengths() public {
     vm.expectRevert(ICommon.MismatchedArrayLengths.selector);
     vm.prank(writer);
-    manager.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](2));
+    store.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](2));
   }
 
   // ==================== usage ====================
@@ -166,7 +166,7 @@ contract KSStateTest is Test {
 
     _grant(CONTRACT_TYPE, address(v2));
     vm.prank(admin);
-    manager.revokeRole(CONTRACT_TYPE, address(v1));
+    store.revokeRole(CONTRACT_TYPE, address(v1));
 
     assertEq(v2.fee(), 42);
     v2.setFee(43);
@@ -183,17 +183,17 @@ contract KSStateTest is Test {
 
     vm.prank(makeAddr('attacker'));
     forwarder.forward(
-      address(manager),
-      abi.encodeCall(IKSStateManager.setState, (CONTRACT_TYPE, KEY, bytes32(uint256(666))))
+      address(store),
+      abi.encodeCall(IKSExternalState.setState, (CONTRACT_TYPE, KEY, bytes32(uint256(666))))
     );
-    assertEq(uint256(manager.getState(CONTRACT_TYPE, KEY)), 666);
+    assertEq(uint256(store.getState(CONTRACT_TYPE, KEY)), 666);
   }
 
   // ==================== helpers ====================
 
   function _grant(bytes32 role, address account) internal {
     vm.prank(admin);
-    manager.grantRole(role, account);
+    store.grantRole(role, account);
   }
 
   function _expectUnauthorized(address account, bytes32 role) internal {
