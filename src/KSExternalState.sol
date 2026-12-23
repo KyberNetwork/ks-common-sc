@@ -6,20 +6,33 @@ import {IKSExternalState} from './interfaces/IKSExternalState.sol';
 
 /// @title KSExternalState
 /// @notice External state store for KyberSwap contracts
-/// @dev State is stored per contract type: every contract of a type reads and writes the same state,
-/// which therefore outlives each of them. The contracts of a type are the holders of the role whose
-/// identifier is that type.
-/// Roles are managed by {ManagementBase}, without any delay.
+/// @dev State is kept outside the contracts using it, so it outlives each of them. It is grouped by
+/// contract type, and a contract can use several, for instance to give each group its own writer. A
+/// group is written by the holders of its writer role, see {setStateWriter}, and read by anyone.
+/// Roles are managed by {ManagementBase}, without any delay. They are not scoped to a contract type:
+/// a role meant for one contract needs an identifier of its own.
 contract KSExternalState is ManagementBase, IKSExternalState {
+  /// @inheritdoc IKSExternalState
+  mapping(bytes32 contractType => bytes32 role) public stateWriters;
+
   mapping(bytes32 contractType => mapping(bytes32 key => bytes32 value)) private _states;
 
   /// @param initialAdmin The initial default admin
   constructor(address initialAdmin) ManagementBase(0, initialAdmin) {}
 
   /// @inheritdoc IKSExternalState
+  function setStateWriter(bytes32 contractType, bytes32 role)
+    external
+    onlyRole(DEFAULT_ADMIN_ROLE)
+  {
+    emit StateWriterChanged(contractType, stateWriters[contractType], role);
+    stateWriters[contractType] = role;
+  }
+
+  /// @inheritdoc IKSExternalState
   function setState(bytes32 contractType, bytes32 key, bytes32 value)
     external
-    onlyRoleOrDefaultAdmin(contractType)
+    onlyRoleOrDefaultAdmin(stateWriters[contractType])
   {
     _setState(contractType, key, value);
   }
@@ -27,7 +40,7 @@ contract KSExternalState is ManagementBase, IKSExternalState {
   /// @inheritdoc IKSExternalState
   function setStates(bytes32 contractType, bytes32[] calldata keys, bytes32[] calldata values)
     external
-    onlyRoleOrDefaultAdmin(contractType)
+    onlyRoleOrDefaultAdmin(stateWriters[contractType])
     checkLengths(keys.length, values.length)
   {
     for (uint256 i = 0; i < keys.length; i++) {

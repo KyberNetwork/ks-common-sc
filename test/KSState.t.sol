@@ -61,6 +61,7 @@ contract KSStateTest is Test {
 
   bytes32 constant CONTRACT_TYPE = keccak256('ks.mock');
   bytes32 constant OTHER_TYPE = keccak256('ks.other');
+  bytes32 constant WRITER_ROLE = keccak256('ks.mock.WRITER_ROLE');
   bytes32 constant KEY = keccak256('key');
 
   function setUp() public {
@@ -68,8 +69,10 @@ contract KSStateTest is Test {
     v1 = new StatefulMock(store, CONTRACT_TYPE);
     v2 = new StatefulMock(store, CONTRACT_TYPE);
 
-    _grant(CONTRACT_TYPE, address(v1));
-    _grant(CONTRACT_TYPE, writer);
+    vm.prank(admin);
+    store.setStateWriter(CONTRACT_TYPE, WRITER_ROLE);
+    _grant(WRITER_ROLE, address(v1));
+    _grant(WRITER_ROLE, writer);
   }
 
   // ==================== setState ====================
@@ -81,19 +84,20 @@ contract KSStateTest is Test {
     store.setState(CONTRACT_TYPE, key, value);
 
     assertEq(store.getState(CONTRACT_TYPE, key), value);
-    // States of other types are isolated
+    // States of other contract types are isolated
     assertEq(store.getState(OTHER_TYPE, key), 0);
   }
 
   function test_setState_revertsUnauthorized(address caller) public {
     vm.assume(caller != writer && caller != admin && caller != address(v1));
-    _expectUnauthorized(caller, CONTRACT_TYPE);
+    _expectUnauthorized(caller, WRITER_ROLE);
     vm.prank(caller);
     store.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
   }
 
   function test_setState_revertsOtherType() public {
-    _expectUnauthorized(writer, OTHER_TYPE);
+    // the writer role of OTHER_TYPE is not set
+    _expectUnauthorized(writer, 0);
     vm.prank(writer);
     store.setState(OTHER_TYPE, KEY, bytes32(uint256(1)));
   }
@@ -106,9 +110,9 @@ contract KSStateTest is Test {
 
   function test_setState_revertsAfterRevoke() public {
     vm.prank(admin);
-    store.revokeRole(CONTRACT_TYPE, writer);
+    store.revokeRole(WRITER_ROLE, writer);
 
-    _expectUnauthorized(writer, CONTRACT_TYPE);
+    _expectUnauthorized(writer, WRITER_ROLE);
     vm.prank(writer);
     store.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
   }
@@ -129,7 +133,7 @@ contract KSStateTest is Test {
   }
 
   function test_setStates_revertsUnauthorized() public {
-    _expectUnauthorized(address(this), CONTRACT_TYPE);
+    _expectUnauthorized(address(this), WRITER_ROLE);
     store.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](1));
   }
 
@@ -164,22 +168,22 @@ contract KSStateTest is Test {
   function test_stateOutlivesContract() public {
     v1.setFee(42);
 
-    _grant(CONTRACT_TYPE, address(v2));
+    _grant(WRITER_ROLE, address(v2));
     vm.prank(admin);
-    store.revokeRole(CONTRACT_TYPE, address(v1));
+    store.revokeRole(WRITER_ROLE, address(v1));
 
     assertEq(v2.fee(), 42);
     v2.setFee(43);
     assertEq(v2.fee(), 43);
 
-    _expectUnauthorized(address(v1), CONTRACT_TYPE);
+    _expectUnauthorized(address(v1), WRITER_ROLE);
     v1.setFee(44);
   }
 
   /// @dev Documents why the role must not be granted to contracts performing arbitrary calls
   function test_arbitraryCallerExposesState() public {
     KSGenericForwarder forwarder = new KSGenericForwarder();
-    _grant(CONTRACT_TYPE, address(forwarder));
+    _grant(WRITER_ROLE, address(forwarder));
 
     vm.prank(makeAddr('attacker'));
     forwarder.forward(
