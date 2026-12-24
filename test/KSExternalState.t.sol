@@ -27,6 +27,7 @@ contract KSExternalStateTest is Test {
   bytes32 constant WRITER_ROLE = keccak256('ks.mock.WRITER_ROLE');
   bytes32 constant SIGNER_ROLE = keccak256('ks.mock.SIGNER_ROLE');
   bytes32 constant KEY = keccak256('key');
+  bytes32 constant OTHER_KEY = keccak256('otherKey');
 
   function setUp() public {
     store = new KSExternalState(admin);
@@ -63,7 +64,7 @@ contract KSExternalStateTest is Test {
   /// @dev Guardians set as revoker can cut a contract off from the state, but not write to it
   function test_guardianAsRevoker() public {
     vm.startPrank(admin);
-    store.setStateWriter(CONTRACT_TYPE, WRITER_ROLE);
+    store.setStateWriter(CONTRACT_TYPE, KEY, WRITER_ROLE);
     store.grantRole(WRITER_ROLE, alice);
     store.grantRole(KSRoles.GUARDIAN_ROLE, guardian);
     store.setRoleRevoker(WRITER_ROLE, KSRoles.GUARDIAN_ROLE);
@@ -84,48 +85,55 @@ contract KSExternalStateTest is Test {
 
   function test_setStateWriter() public {
     vm.expectEmit(address(store));
-    emit IKSExternalState.StateWriterChanged(CONTRACT_TYPE, 0, WRITER_ROLE);
+    emit IKSExternalState.StateWriterChanged(CONTRACT_TYPE, KEY, 0, WRITER_ROLE);
     vm.startPrank(admin);
-    store.setStateWriter(CONTRACT_TYPE, WRITER_ROLE);
+    store.setStateWriter(CONTRACT_TYPE, KEY, WRITER_ROLE);
     store.grantRole(WRITER_ROLE, alice);
     vm.stopPrank();
-    assertEq(store.stateWriters(CONTRACT_TYPE), WRITER_ROLE);
+    assertEq(store.stateWriters(CONTRACT_TYPE, KEY), WRITER_ROLE);
 
     vm.prank(alice);
     store.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
     assertEq(store.getState(CONTRACT_TYPE, KEY), bytes32(uint256(1)));
 
-    _expectCannotWrite(alice, OTHER_TYPE, 0);
+    // neither the other keys of the contract type nor the same key of another one
+    _expectCannotWrite(alice, CONTRACT_TYPE, OTHER_KEY, 0);
+    _expectCannotWrite(alice, OTHER_TYPE, KEY, 0);
 
     // unset: the holders keep the role, but only the default admin can write
     vm.prank(admin);
-    store.setStateWriter(CONTRACT_TYPE, 0);
+    store.setStateWriter(CONTRACT_TYPE, KEY, 0);
     assertTrue(store.hasRole(WRITER_ROLE, alice));
-    _expectCannotWrite(alice, CONTRACT_TYPE, 0);
+    _expectCannotWrite(alice, CONTRACT_TYPE, KEY, 0);
     vm.prank(admin);
     store.setState(CONTRACT_TYPE, KEY, bytes32(uint256(2)));
   }
 
-  function test_setStateWriter_oneRoleForSeveralTypes() public {
+  /// @dev Two keys of a contract, each written by its own role
+  function test_setStateWriter_perKey() public {
     vm.startPrank(admin);
+    store.setStateWriter(CONTRACT_TYPE, KEY, KSRoles.GUARDIAN_ROLE);
+    store.setStateWriter(CONTRACT_TYPE, OTHER_KEY, WRITER_ROLE);
+    store.grantRole(KSRoles.GUARDIAN_ROLE, guardian);
     store.grantRole(WRITER_ROLE, alice);
-    store.setStateWriter(CONTRACT_TYPE, WRITER_ROLE);
-    store.setStateWriter(OTHER_TYPE, WRITER_ROLE);
     vm.stopPrank();
 
-    vm.startPrank(alice);
+    vm.prank(guardian);
     store.setState(CONTRACT_TYPE, KEY, bytes32(uint256(1)));
-    store.setState(OTHER_TYPE, KEY, bytes32(uint256(2)));
-    vm.stopPrank();
+    vm.prank(alice);
+    store.setState(CONTRACT_TYPE, OTHER_KEY, bytes32(uint256(2)));
     assertEq(store.getState(CONTRACT_TYPE, KEY), bytes32(uint256(1)));
-    assertEq(store.getState(OTHER_TYPE, KEY), bytes32(uint256(2)));
+    assertEq(store.getState(CONTRACT_TYPE, OTHER_KEY), bytes32(uint256(2)));
+
+    _expectCannotWrite(guardian, CONTRACT_TYPE, OTHER_KEY, WRITER_ROLE);
+    _expectCannotWrite(alice, CONTRACT_TYPE, KEY, KSRoles.GUARDIAN_ROLE);
   }
 
   /// @dev Neither a writer nor a guardian can change who writes
   function test_setStateWriter_revertsNotAdmin(address caller) public {
     vm.assume(caller != admin);
     vm.startPrank(admin);
-    store.setStateWriter(CONTRACT_TYPE, WRITER_ROLE);
+    store.setStateWriter(CONTRACT_TYPE, KEY, WRITER_ROLE);
     store.grantRole(WRITER_ROLE, caller);
     store.grantRole(KSRoles.GUARDIAN_ROLE, caller);
     vm.stopPrank();
@@ -136,15 +144,15 @@ contract KSExternalStateTest is Test {
       )
     );
     vm.prank(caller);
-    store.setStateWriter(CONTRACT_TYPE, KSRoles.GUARDIAN_ROLE);
+    store.setStateWriter(CONTRACT_TYPE, KEY, KSRoles.GUARDIAN_ROLE);
   }
 
-  /// @dev Even when a role and a contract type have the same identifier
+  /// @dev Even when a role and a contract type or a key have the same identifier
   function test_role_givesNoWriteAccessByItself(bytes32 id) public {
     vm.assume(id != ADMIN_ROLE);
     vm.prank(admin);
     store.grantRole(id, alice);
-    _expectCannotWrite(alice, id, 0);
+    _expectCannotWrite(alice, id, id, 0);
   }
 
   /// @dev A role that contracts read with `hasRole`: guardians can revoke it, but not grant it
@@ -168,13 +176,18 @@ contract KSExternalStateTest is Test {
     store.grantRole(SIGNER_ROLE, guardian);
   }
 
-  function _expectCannotWrite(address account, bytes32 contractType, bytes32 writerRole) internal {
+  function _expectCannotWrite(
+    address account,
+    bytes32 contractType,
+    bytes32 key,
+    bytes32 writerRole
+  ) internal {
     bytes32[] memory neededRoles = new bytes32[](2);
     neededRoles[0] = writerRole; // neededRoles[1] is the default admin role, i.e. zero
     vm.expectRevert(
       abi.encodeWithSelector(IManagementBase.UnauthorizedAccount.selector, account, neededRoles)
     );
     vm.prank(account);
-    store.setState(contractType, KEY, bytes32(uint256(1)));
+    store.setState(contractType, key, bytes32(uint256(1)));
   }
 }

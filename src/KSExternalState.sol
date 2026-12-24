@@ -6,14 +6,14 @@ import {IKSExternalState} from './interfaces/IKSExternalState.sol';
 
 /// @title KSExternalState
 /// @notice External state store for KyberSwap contracts
-/// @dev State is kept outside the contracts using it, so it outlives each of them. It is grouped by
-/// contract type, and a contract can use several, for instance to give each group its own writer. A
-/// group is written by the holders of its writer role, see {setStateWriter}, and read by anyone.
-/// Roles are managed by {ManagementBase}, without any delay. They are not scoped to a contract type:
-/// a role meant for one contract needs an identifier of its own.
+/// @dev State is kept outside the contracts using it, so it outlives each of them. A value is found by
+/// its contract type, the name of the contract using it, and its key, the name of the value. It is
+/// written by the holders of the writer role of that key, see {setStateWriter}, and read by anyone.
+/// Roles are managed by {ManagementBase}, without any delay. They are not scoped to a contract type: a
+/// role meant for one contract needs an identifier of its own.
 contract KSExternalState is ManagementBase, IKSExternalState {
   /// @inheritdoc IKSExternalState
-  mapping(bytes32 contractType => bytes32 role) public stateWriters;
+  mapping(bytes32 contractType => mapping(bytes32 key => bytes32 role)) public stateWriters;
 
   mapping(bytes32 contractType => mapping(bytes32 key => bytes32 value)) private _states;
 
@@ -21,26 +21,22 @@ contract KSExternalState is ManagementBase, IKSExternalState {
   constructor(address initialAdmin) ManagementBase(0, initialAdmin) {}
 
   /// @inheritdoc IKSExternalState
-  function setStateWriter(bytes32 contractType, bytes32 role)
+  function setStateWriter(bytes32 contractType, bytes32 key, bytes32 role)
     external
     onlyRole(DEFAULT_ADMIN_ROLE)
   {
-    emit StateWriterChanged(contractType, stateWriters[contractType], role);
-    stateWriters[contractType] = role;
+    emit StateWriterChanged(contractType, key, stateWriters[contractType][key], role);
+    stateWriters[contractType][key] = role;
   }
 
   /// @inheritdoc IKSExternalState
-  function setState(bytes32 contractType, bytes32 key, bytes32 value)
-    external
-    onlyRoleOrDefaultAdmin(stateWriters[contractType])
-  {
+  function setState(bytes32 contractType, bytes32 key, bytes32 value) external {
     _setState(contractType, key, value);
   }
 
   /// @inheritdoc IKSExternalState
   function setStates(bytes32 contractType, bytes32[] calldata keys, bytes32[] calldata values)
     external
-    onlyRoleOrDefaultAdmin(stateWriters[contractType])
     checkLengths(keys.length, values.length)
   {
     for (uint256 i = 0; i < keys.length; i++) {
@@ -65,8 +61,11 @@ contract KSExternalState is ManagementBase, IKSExternalState {
     }
   }
 
-  /// @dev See {setState}, without access restriction
-  function _setState(bytes32 contractType, bytes32 key, bytes32 value) internal {
+  /// @dev See {setState}
+  function _setState(bytes32 contractType, bytes32 key, bytes32 value)
+    internal
+    onlyRoleOrDefaultAdmin(stateWriters[contractType][key])
+  {
     _states[contractType][key] = value;
     emit StateUpdated(contractType, key, value);
   }

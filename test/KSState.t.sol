@@ -70,7 +70,9 @@ contract KSStateTest is Test {
     v2 = new StatefulMock(store, CONTRACT_TYPE);
 
     vm.prank(admin);
-    store.setStateWriter(CONTRACT_TYPE, WRITER_ROLE);
+    store.setStateWriter(CONTRACT_TYPE, KEY, WRITER_ROLE);
+    _setWriter(keccak256('ks.mock.fee'));
+    _setWriter(keccak256('ks.mock.treasury'));
     _grant(WRITER_ROLE, address(v1));
     _grant(WRITER_ROLE, writer);
   }
@@ -78,6 +80,7 @@ contract KSStateTest is Test {
   // ==================== setState ====================
 
   function test_setState(bytes32 key, bytes32 value) public {
+    _setWriter(key);
     vm.expectEmit(address(store));
     emit IKSExternalState.StateUpdated(CONTRACT_TYPE, key, value);
     vm.prank(writer);
@@ -96,7 +99,7 @@ contract KSStateTest is Test {
   }
 
   function test_setState_revertsOtherType() public {
-    // the writer role of OTHER_TYPE is not set
+    // the writer role is set for KEY in CONTRACT_TYPE only
     _expectUnauthorized(writer, 0);
     vm.prank(writer);
     store.setState(OTHER_TYPE, KEY, bytes32(uint256(1)));
@@ -123,6 +126,9 @@ contract KSStateTest is Test {
     bytes32[] memory keys = new bytes32[](values.length);
     for (uint256 i = 0; i < values.length; i++) {
       keys[i] = bytes32(i);
+      _setWriter(keys[i]);
+    }
+    for (uint256 i = 0; i < values.length; i++) {
       vm.expectEmit(address(store));
       emit IKSExternalState.StateUpdated(CONTRACT_TYPE, keys[i], values[i]);
     }
@@ -132,9 +138,15 @@ contract KSStateTest is Test {
     assertEq(store.getStates(CONTRACT_TYPE, keys), values);
   }
 
+  /// @dev One key that the caller cannot write to reverts the whole batch
   function test_setStates_revertsUnauthorized() public {
-    _expectUnauthorized(address(this), WRITER_ROLE);
-    store.setStates(CONTRACT_TYPE, new bytes32[](1), new bytes32[](1));
+    bytes32[] memory keys = new bytes32[](2);
+    keys[0] = KEY;
+    keys[1] = keccak256('otherKey');
+
+    _expectUnauthorized(writer, 0);
+    vm.prank(writer);
+    store.setStates(CONTRACT_TYPE, keys, new bytes32[](2));
   }
 
   function test_setStates_revertsMismatchedLengths() public {
@@ -147,6 +159,8 @@ contract KSStateTest is Test {
 
   function test_library(uint256 fee, address treasury, address account, address other) public {
     vm.assume(account != other);
+    // an entry of a mapping is a key of its own
+    _setWriter(KSState.deriveKey(keccak256('ks.mock.whitelist'), account));
 
     v1.setFee(fee);
     v1.setTreasury(treasury);
@@ -194,6 +208,11 @@ contract KSStateTest is Test {
   }
 
   // ==================== helpers ====================
+
+  function _setWriter(bytes32 key) internal {
+    vm.prank(admin);
+    store.setStateWriter(CONTRACT_TYPE, key, WRITER_ROLE);
+  }
 
   function _grant(bytes32 role, address account) internal {
     vm.prank(admin);
