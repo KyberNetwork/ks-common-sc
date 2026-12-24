@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
-import {IKSExternalState} from '../interfaces/IKSExternalState.sol';
+import {IKSNamespacedState} from '../interfaces/IKSNamespacedState.sol';
 
 /// @title KSState
-/// @notice Typed access to the state stored in {KSExternalState}
+/// @notice Typed access to the state stored in {KSNamespacedState}
 library KSState {
   /// @notice Derive the key of a mapping entry
   /// @param baseKey The key of the mapping
@@ -18,45 +18,50 @@ library KSState {
     return keccak256(abi.encode(entry, baseKey));
   }
 
-  function readUint256(IKSExternalState store, bytes32 contractType, bytes32 key)
+  /// @notice The key of an account in a namespace, e.g. in keccak256('Executor.guardian')
+  function toKey(address account) internal pure returns (bytes32) {
+    return bytes32(uint256(uint160(account)));
+  }
+
+  function readUint256(IKSNamespacedState store, bytes32 namespace, bytes32 key)
     internal
     view
     returns (uint256)
   {
-    return uint256(store.getState(contractType, key));
+    return uint256(store.getState(namespace, key));
   }
 
-  function readAddress(IKSExternalState store, bytes32 contractType, bytes32 key)
+  function readAddress(IKSNamespacedState store, bytes32 namespace, bytes32 key)
     internal
     view
     returns (address)
   {
-    return address(uint160(uint256(store.getState(contractType, key))));
+    return address(uint160(uint256(store.getState(namespace, key))));
   }
 
-  function readBool(IKSExternalState store, bytes32 contractType, bytes32 key)
+  function readBool(IKSNamespacedState store, bytes32 namespace, bytes32 key)
     internal
     view
     returns (bool)
   {
-    return store.getState(contractType, key) != bytes32(0);
+    return store.getState(namespace, key) != bytes32(0);
   }
 
-  function writeUint256(IKSExternalState store, bytes32 contractType, bytes32 key, uint256 value)
+  function writeUint256(IKSNamespacedState store, bytes32 namespace, bytes32 key, uint256 value)
     internal
   {
-    store.setState(contractType, key, bytes32(value));
+    store.setState(namespace, key, bytes32(value));
   }
 
-  function writeAddress(IKSExternalState store, bytes32 contractType, bytes32 key, address value)
+  function writeAddress(IKSNamespacedState store, bytes32 namespace, bytes32 key, address value)
     internal
   {
-    store.setState(contractType, key, bytes32(uint256(uint160(value))));
+    store.setState(namespace, key, bytes32(uint256(uint160(value))));
   }
 
-  function writeBool(IKSExternalState store, bytes32 contractType, bytes32 key, bool value)
+  function writeBool(IKSNamespacedState store, bytes32 namespace, bytes32 key, bool value)
     internal
   {
-    store.setState(contractType, key, bytes32(uint256(value ? 1 : 0)));
+    store.setState(namespace, key, bytes32(uint256(value ? 1 : 0)));
   }
 }
