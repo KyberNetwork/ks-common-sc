@@ -3,6 +3,7 @@ pragma solidity ^0.8.0;
 
 import {IKSNamespacedState} from '../interfaces/IKSNamespacedState.sol';
 import {IManagementRescuable} from '../interfaces/IManagementRescuable.sol';
+import {KSPause} from '../libraries/KSPause.sol';
 import {KSState} from '../libraries/KSState.sol';
 import {TokenHelper} from '../libraries/token/TokenHelper.sol';
 import {Common} from './Common.sol';
@@ -19,6 +20,7 @@ import {IERC721} from 'openzeppelin-contracts/contracts/token/ERC721/IERC721.sol
  * namespace of a list, such as the rescuers, the key is the account and a non-zero value lists it.
  */
 abstract contract ExternalStateManagement is IManagementRescuable, Common {
+  using KSPause for IKSNamespacedState;
   using KSState for IKSNamespacedState;
   using KSState for address;
   using TokenHelper for address;
@@ -30,7 +32,7 @@ abstract contract ExternalStateManagement is IManagementRescuable, Common {
   error UnauthorizedAccount(bytes32 namespace, address account);
 
   /// @notice The key of the paused flag in `PAUSE_NAMESPACE`.
-  bytes32 public constant PAUSED_KEY = keccak256('paused');
+  bytes32 public constant PAUSED_KEY = KSPause.PAUSED_KEY;
 
   /// @notice The store of the contract's state.
   IKSNamespacedState public immutable STORE;
@@ -69,7 +71,7 @@ abstract contract ExternalStateManagement is IManagementRescuable, Common {
    * @return Whether the contract is paused.
    */
   function paused() public view returns (bool) {
-    return STORE.readBool(PAUSE_NAMESPACE, PAUSED_KEY);
+    return STORE.isPaused(PAUSE_NAMESPACE);
   }
 
   /// @inheritdoc IManagementRescuable
