@@ -3,9 +3,9 @@ pragma solidity ^0.8.0;
 
 import {IKSNamespacedState} from '../interfaces/IKSNamespacedState.sol';
 
-/// @title KSState
+/// @title KSNamespacedStateLib
 /// @notice Typed access to the state stored in {KSNamespacedState}
-library KSState {
+library KSNamespacedStateLib {
   /// @notice Derive the key of a mapping entry
   /// @param baseKey The key of the mapping
   /// @param entry The entry of the mapping

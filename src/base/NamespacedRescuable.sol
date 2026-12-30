@@ -1,77 +1,33 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
-import {IKSNamespacedState} from '../interfaces/IKSNamespacedState.sol';
 import {IManagementRescuable} from '../interfaces/IManagementRescuable.sol';
-import {KSPause} from '../libraries/KSPause.sol';
-import {KSState} from '../libraries/KSState.sol';
 import {TokenHelper} from '../libraries/token/TokenHelper.sol';
 import {Common} from './Common.sol';
+import {NamespacedBase} from './NamespacedBase.sol';
 
 import {IERC1155} from 'openzeppelin-contracts/contracts/token/ERC1155/IERC1155.sol';
 import {IERC721} from 'openzeppelin-contracts/contracts/token/ERC721/IERC721.sol';
 
 /**
- * @title ExternalStateManagement
- * @notice Pause check, account lists and rescue for a contract that keeps all its state in
- * `KSNamespacedState`.
- * @dev Only reads `STORE`, so it must not be given any access there. The names of its
- * namespaces start with the name of the contract, since every contract shares the store. In the
- * namespace of a list, such as the rescuers, the key is the account and a non-zero value lists it.
+ * @title NamespacedRescuable
+ * @notice Rescue for a contract that keeps all its state in `KSNamespacedState`.
  */
-abstract contract ExternalStateManagement is IManagementRescuable, Common {
-  using KSPause for IKSNamespacedState;
-  using KSState for IKSNamespacedState;
-  using KSState for address;
+abstract contract NamespacedRescuable is NamespacedBase, IManagementRescuable, Common {
   using TokenHelper for address;
-
-  /// @notice Thrown when the contract is paused.
-  error EnforcedPause();
-
-  /// @notice Thrown when an account is not in the list of `namespace`, e.g. the rescuers.
-  error UnauthorizedAccount(bytes32 namespace, address account);
-
-  /// @notice The key of the paused flag in `PAUSE_NAMESPACE`.
-  bytes32 public constant PAUSED_KEY = KSPause.PAUSED_KEY;
-
-  /// @notice The store of the contract's state.
-  IKSNamespacedState public immutable STORE;
-
-  /// @notice The namespace of the paused flag. `SET` allows to pause, and `CLEAR` to unpause.
-  /// @dev Holds nothing else, since a permission covers every key of its namespace.
-  bytes32 public immutable PAUSE_NAMESPACE;
 
   /// @notice The namespace of the accounts that can rescue tokens.
   bytes32 public immutable RESCUER_NAMESPACE;
 
-  /**
-   * @param store The store of the contract's state.
-   * @param name The name of the contract, shared by its versions.
-   */
-  constructor(IKSNamespacedState store, string memory name) {
-    STORE = store;
-    PAUSE_NAMESPACE = keccak256(bytes(string.concat(name, '.pause')));
+  /// @param name The name of the contract, shared by its versions.
+  constructor(string memory name) {
     RESCUER_NAMESPACE = keccak256(bytes(string.concat(name, '.rescuer')));
-  }
-
-  /// @notice Reverts when the contract is paused.
-  modifier whenNotPaused() {
-    if (paused()) revert EnforcedPause();
-    _;
   }
 
   /// @notice Reverts unless the caller is a rescuer.
   modifier onlyRescuer() {
     _checkAuthorized(RESCUER_NAMESPACE, msg.sender);
     _;
-  }
-
-  /**
-   * @notice Whether the contract is paused.
-   * @return Whether the contract is paused.
-   */
-  function paused() public view returns (bool) {
-    return STORE.isPaused(PAUSE_NAMESPACE);
   }
 
   /// @inheritdoc IManagementRescuable
@@ -125,12 +81,5 @@ abstract contract ExternalStateManagement is IManagementRescuable, Common {
     }
 
     emit RescueERC1155s(tokens, tokenIds, amounts, recipient);
-  }
-
-  /// @dev Reverts with `UnauthorizedAccount` unless `account` is in the list of `namespace`.
-  function _checkAuthorized(bytes32 namespace, address account) internal view {
-    if (!STORE.readBool(namespace, account.toKey())) {
-      revert UnauthorizedAccount(namespace, account);
-    }
   }
 }

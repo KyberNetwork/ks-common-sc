@@ -4,18 +4,21 @@ pragma solidity ^0.8.0;
 import 'forge-std/Test.sol';
 
 import {KSNamespacedState} from 'src/KSNamespacedState.sol';
-import {ExternalStateManagement} from 'src/base/ExternalStateManagement.sol';
+import {NamespacedBase} from 'src/base/NamespacedBase.sol';
+import {NamespacedPausable} from 'src/base/NamespacedPausable.sol';
 import {IKSNamespacedState} from 'src/interfaces/IKSNamespacedState.sol';
-import {KSPause} from 'src/libraries/KSPause.sol';
+import {KSNamespacedPauseLib} from 'src/libraries/KSNamespacedPauseLib.sol';
 
-contract PausableMock is ExternalStateManagement {
-  constructor(IKSNamespacedState store) ExternalStateManagement(store, 'Mock') {}
+string constant NAME = 'Mock';
+
+contract PausableMock is NamespacedPausable {
+  constructor(IKSNamespacedState store) NamespacedBase(store) NamespacedPausable(NAME) {}
 
   function run() external view whenNotPaused {}
 }
 
-contract KSPauseTest is Test {
-  using KSPause for IKSNamespacedState;
+contract KSNamespacedPauseLibTest is Test {
+  using KSNamespacedPauseLib for IKSNamespacedState;
 
   IKSNamespacedState store;
   PausableMock mock;
@@ -33,16 +36,17 @@ contract KSPauseTest is Test {
     vm.prank(owner);
     store.setNamespaceAdmin(namespace, admin, true);
     vm.prank(admin);
-    store.setGuardian(namespace, guardian, true);
+    store.setGuardian(NAME, guardian, true);
   }
 
   function test_guardianPauses_adminUnpauses() public {
     mock.run();
 
     vm.prank(guardian);
-    store.pause(namespace);
+    store.pause(NAME);
     assertTrue(mock.paused());
-    vm.expectRevert(ExternalStateManagement.EnforcedPause.selector);
+    assertTrue(store.isPaused(NAME));
+    vm.expectRevert(NamespacedPausable.EnforcedPause.selector);
     mock.run();
 
     _expectUnauthorized(guardian);
@@ -50,14 +54,14 @@ contract KSPauseTest is Test {
     assertTrue(mock.paused());
 
     vm.prank(admin);
-    store.unpause(namespace);
+    store.unpause(NAME);
     assertFalse(mock.paused());
     mock.run();
   }
 
   function test_setGuardian_remove() public {
     vm.prank(admin);
-    store.setGuardian(namespace, guardian, false);
+    store.setGuardian(NAME, guardian, false);
 
     _expectUnauthorized(guardian);
     this.pauseAs(guardian);
@@ -73,17 +77,17 @@ contract KSPauseTest is Test {
 
   function pauseAs(address account) external {
     vm.prank(account);
-    store.pause(namespace);
+    store.pause(NAME);
   }
 
   function unpauseAs(address account) external {
     vm.prank(account);
-    store.unpause(namespace);
+    store.unpause(NAME);
   }
 
   function setGuardianAs(address account, address newGuardian) external {
     vm.prank(account);
-    store.setGuardian(namespace, newGuardian, true);
+    store.setGuardian(NAME, newGuardian, true);
   }
 
   function _expectUnauthorized(address account) internal {

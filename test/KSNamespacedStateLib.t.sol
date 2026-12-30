@@ -6,11 +6,11 @@ import 'forge-std/Test.sol';
 import {KSGenericForwarder} from 'src/KSGenericForwarder.sol';
 import {KSNamespacedState} from 'src/KSNamespacedState.sol';
 import {IKSNamespacedState} from 'src/interfaces/IKSNamespacedState.sol';
-import {KSState} from 'src/libraries/KSState.sol';
+import {KSNamespacedStateLib} from 'src/libraries/KSNamespacedStateLib.sol';
 
 contract StatefulMock {
-  using KSState for IKSNamespacedState;
-  using KSState for bytes32;
+  using KSNamespacedStateLib for IKSNamespacedState;
+  using KSNamespacedStateLib for bytes32;
 
   bytes32 constant FEE_KEY = keccak256('ks.mock.fee');
   bytes32 constant TREASURY_KEY = keccak256('ks.mock.treasury');
@@ -50,7 +50,7 @@ contract StatefulMock {
 }
 
 /// @dev Access to the store itself is covered by the tests of {KSNamespacedState}
-contract KSStateTest is Test {
+contract KSNamespacedStateLibTest is Test {
   KSNamespacedState store;
   StatefulMock v1;
   StatefulMock v2;
@@ -84,7 +84,10 @@ contract KSStateTest is Test {
   }
 
   function test_library_deriveKey(address key) public pure {
-    assertEq(KSState.deriveKey(KEY, key), KSState.deriveKey(KEY, KSState.toKey(key)));
+    assertEq(
+      KSNamespacedStateLib.deriveKey(KEY, key),
+      KSNamespacedStateLib.deriveKey(KEY, KSNamespacedStateLib.toKey(key))
+    );
   }
 
   function test_stateOutlivesContract() public {

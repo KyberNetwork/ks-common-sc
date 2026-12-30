@@ -3,6 +3,8 @@ pragma solidity ^0.8.0;
 
 /// @title IKSNamespacedState
 /// @notice External state store for KyberSwap contracts, split into namespaces
+/// @dev By convention, a namespace is keccak256('<ContractName>.<storageName>'), e.g.
+/// keccak256('Executor.signer') or keccak256('Executor.pause'). The store does not enforce it.
 interface IKSNamespacedState {
   /// @notice What an account can write in a namespace
   /// @dev SET is for non-zero values, e.g. add signers, and CLEAR for zero, e.g. remove signers

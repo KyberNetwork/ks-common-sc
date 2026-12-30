@@ -6,7 +6,7 @@ import 'forge-std/Test.sol';
 import {KSNamespacedState} from 'src/KSNamespacedState.sol';
 import {ICommon} from 'src/interfaces/ICommon.sol';
 import {IKSNamespacedState} from 'src/interfaces/IKSNamespacedState.sol';
-import {KSState} from 'src/libraries/KSState.sol';
+import {KSNamespacedStateLib} from 'src/libraries/KSNamespacedStateLib.sol';
 
 import {Ownable} from 'openzeppelin-contracts/contracts/access/Ownable.sol';
 
@@ -189,7 +189,7 @@ contract KSNamespacedStateTest is Test {
     bytes32[] memory keys = new bytes32[](signers.length);
     bytes32[] memory values = new bytes32[](signers.length);
     for (uint256 i = 0; i < signers.length; i++) {
-      keys[i] = KSState.toKey(signers[i]);
+      keys[i] = KSNamespacedStateLib.toKey(signers[i]);
       values[i] = ONE;
     }
 
@@ -205,8 +205,8 @@ contract KSNamespacedStateTest is Test {
   /// @dev Replacing a signer in one call takes SET_AND_CLEAR or an admin
   function test_setStates_replace() public {
     bytes32[] memory keys = new bytes32[](2);
-    keys[0] = KSState.toKey(makeAddr('phu'));
-    keys[1] = KSState.toKey(makeAddr('kip'));
+    keys[0] = KSNamespacedStateLib.toKey(makeAddr('phu'));
+    keys[1] = KSNamespacedStateLib.toKey(makeAddr('kip'));
     bytes32[] memory values = new bytes32[](2);
     values[1] = ONE;
 
