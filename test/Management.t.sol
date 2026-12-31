@@ -78,14 +78,13 @@ contract ManagementTest is Test {
 
   /// forge-config: default.fuzz.runs = 20
   function test_rescueNative(uint256 dealAmount, uint256 rescueAmount, address recipient) public {
-    vm.assume(recipient != address(0));
-    vm.assume(recipient != address(management));
-    vm.assume(recipient != address(this));
-    vm.assume(recipient != address(vm));
+    assumeUnusedAddress(recipient);
 
     address[] memory tokens = new address[](1);
     tokens[0] = TokenHelper.NATIVE_ADDRESS;
 
+    // An address without code can hold a balance, such as the default sender.
+    vm.deal(recipient, 0);
     vm.deal(address(management), dealAmount);
     rescueAmount = rescueAmount % 2 == 0 ? 0 : bound(rescueAmount, 0, dealAmount);
 
@@ -98,7 +97,6 @@ contract ManagementTest is Test {
   /// forge-config: default.fuzz.runs = 20
   function test_rescueERC721s(uint256[5] memory tokenIds, address recipient) public {
     vm.assume(recipient != address(0));
-    vm.assume(recipient != address(management));
 
     IERC721[] memory tokens = new IERC721[](5);
     for (uint256 i = 0; i < tokens.length; i++) {
@@ -106,6 +104,9 @@ contract ManagementTest is Test {
       token.mint(address(management), tokenIds[i]);
       tokens[i] = token;
     }
+
+    // `safeTransferFrom` reverts for a contract that does not implement `IERC721Receiver`.
+    vm.assume(recipient.code.length == 0);
 
     vm.prank(admin);
     management.rescueERC721s(tokens, toDynamicArray(tokenIds), recipient);
